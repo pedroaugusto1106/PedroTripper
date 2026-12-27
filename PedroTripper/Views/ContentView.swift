@@ -7,6 +7,8 @@ struct ContentView: View {
     @EnvironmentObject var route: RouteManager
 
     @AppStorage("appLanguage") private var appLanguage = "pt"
+    @AppStorage("appTheme") private var appTheme = "auto"   // "auto", "day" ou "night"
+    @State private var currentHour = Calendar.current.component(.hour, from: Date())
     @State private var selectedTab = 0
     @State private var pinText = ""
     @State private var searchText = ""
@@ -51,10 +53,27 @@ struct ContentView: View {
 
     // MARK: - Tema
 
-    private let cardColor = Color(white: 0.09)
-    private let cardStroke = Color(white: 0.18)
     private let accentRed = Color(red: 0.85, green: 0.13, blue: 0.10)
-    private let gold = Color(red: 0.85, green: 0.68, blue: 0.30)
+
+    /// Tema efetivo: dia = fundo branco/vermelho (sol), noite = preto/vermelho.
+    /// No automático, dia das 6h às 18h e noite das 18h às 6h.
+    private var isDayTheme: Bool {
+        switch appTheme {
+        case "day": return true
+        case "night": return false
+        default: return currentHour >= 6 && currentHour < 18
+        }
+    }
+
+    private var bgColor: Color { isDayTheme ? .white : .black }
+    private var cardColor: Color { isDayTheme ? Color(white: 0.94) : Color(white: 0.09) }
+    private var cardStroke: Color { isDayTheme ? Color(white: 0.82) : Color(white: 0.18) }
+    private var textColor: Color { isDayTheme ? .black : .white }
+    private var secondaryTextColor: Color { isDayTheme ? Color(white: 0.35) : .gray }
+    private var sectionTitleColor: Color {
+        isDayTheme ? Color(red: 0.62, green: 0.07, blue: 0.05)
+                   : Color(red: 0.85, green: 0.68, blue: 0.30)
+    }
 
     private var night: Bool {
         if !autoNight { return manualNight }
@@ -84,7 +103,7 @@ struct ContentView: View {
                 .tag(2)
         }
         .tint(accentRed)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(isDayTheme ? .light : .dark)
         .onAppear { location.requestPermissionAndStart() }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             tick()
@@ -112,7 +131,7 @@ struct ContentView: View {
             Text(title)
                 .font(.subheadline.bold())
                 .tracking(2)
-                .foregroundColor(gold)
+                .foregroundColor(sectionTitleColor)
                 .fixedSize()
             Rectangle().fill(cardStroke).frame(height: 1)
         }
@@ -193,12 +212,12 @@ struct ContentView: View {
 
     private var homeTab: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            bgColor.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text(greeting)
                         .font(.largeTitle.bold())
-                        .foregroundColor(.white)
+                        .foregroundColor(textColor)
                     statusPill
 
                     card {
@@ -217,7 +236,7 @@ struct ContentView: View {
                     card {
                         if recentDestinations.isEmpty {
                             Text(t("Você ainda não tem rotas recentes. Quando fizer a primeira viagem, ela aparece aqui.", "No recent routes yet. After your first trip, it will show up here."))
-                                .foregroundColor(.gray)
+                                .foregroundColor(secondaryTextColor)
                         } else {
                             ForEach(recentDestinations, id: \.self) { name in
                                 Button {
@@ -226,10 +245,10 @@ struct ContentView: View {
                                     HStack {
                                         Image(systemName: "clock.arrow.circlepath")
                                             .foregroundColor(accentRed)
-                                        Text(name).foregroundColor(.white)
+                                        Text(name).foregroundColor(textColor)
                                         Spacer()
                                         Image(systemName: "chevron.right")
-                                            .foregroundColor(.gray)
+                                            .foregroundColor(secondaryTextColor)
                                     }
                                 }
                                 if name != recentDestinations.last {
@@ -244,7 +263,7 @@ struct ContentView: View {
                         HStack {
                             Text(t("KM RODADOS", "KM RIDDEN"))
                                 .font(.subheadline.bold()).tracking(2)
-                                .foregroundColor(.gray)
+                                .foregroundColor(secondaryTextColor)
                             Spacer()
                             Text(t("\(tripCount) viagem(ns)", "\(tripCount) trip(s)"))
                                 .font(.caption.bold())
@@ -258,7 +277,7 @@ struct ContentView: View {
                              : String(format: "%.1f km", totalKm)
                                 .replacingOccurrences(of: ".", with: ","))
                             .font(.system(size: 40, weight: .bold, design: .rounded))
-                            .foregroundColor(.white)
+                            .foregroundColor(textColor)
                     }
                 }
                 .padding(18)
@@ -279,14 +298,14 @@ struct ContentView: View {
             HStack(spacing: 10) {
                 Image(systemName: systemImage).foregroundColor(accentRed)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline).foregroundColor(.white)
+                    Text(title).font(.headline).foregroundColor(textColor)
                     Text(address.isEmpty ? t("Toque para salvar", "Tap to save") : address)
-                        .font(.caption).foregroundColor(.gray).lineLimit(1)
+                        .font(.caption).foregroundColor(secondaryTextColor).lineLimit(1)
                 }
                 Spacer()
             }
             .padding(14)
-            .background(Color.black.opacity(0.6))
+            .background(bgColor)
             .cornerRadius(14)
         }
         .contextMenu {
@@ -302,7 +321,7 @@ struct ContentView: View {
             Text(editingShortcut == "work"
                  ? t("Endereço do Trabalho", "Work address")
                  : t("Endereço de Casa", "Home address"))
-                .font(.title2.bold()).foregroundColor(.white)
+                .font(.title2.bold()).foregroundColor(textColor)
             TextField(t("Rua, número, bairro, cidade", "Street, number, district, city"), text: $shortcutDraft)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
@@ -319,11 +338,11 @@ struct ContentView: View {
                 if !value.isEmpty { searchDestination(value) }
             }
             Button(t("Cancelar", "Cancel")) { editingShortcut = nil }
-                .foregroundColor(.gray)
+                .foregroundColor(secondaryTextColor)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black)
+        .background(bgColor)
         .presentationDetents([.medium])
     }
 
@@ -331,21 +350,21 @@ struct ContentView: View {
 
     private var motoTab: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            bgColor.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(spacing: 6) {
                         Text("PedroTripper")
-                            .font(.largeTitle.bold()).foregroundColor(.white)
+                            .font(.largeTitle.bold()).foregroundColor(textColor)
                         Text(t("Conecte-se ao visor da sua moto", "Connect to your bike display"))
-                            .foregroundColor(.gray)
+                            .foregroundColor(secondaryTextColor)
                         statusPill.padding(.top, 6)
                     }
                     .frame(maxWidth: .infinity)
 
                     if bluetooth.isConnected {
                         card {
-                            Text(statusText).foregroundColor(.white)
+                            Text(statusText).foregroundColor(textColor)
                             bigRedButton(t("VOLTAR AO RELÓGIO", "BACK TO CLOCK"), systemImage: "clock.fill") {
                                 bluetooth.returnToClock()
                             }
@@ -364,7 +383,7 @@ struct ContentView: View {
                         Button(t("Reconectar no Pod conhecido", "Reconnect to known Pod")) {
                             bluetooth.reconnectKnown()
                         }
-                        .foregroundColor(gold)
+                        .foregroundColor(sectionTitleColor)
                         .frame(maxWidth: .infinity)
                     }
 
@@ -378,9 +397,9 @@ struct ContentView: View {
                                     HStack {
                                         Image(systemName: "dot.radiowaves.left.and.right")
                                             .foregroundColor(accentRed)
-                                        Text(device.name).foregroundColor(.white)
+                                        Text(device.name).foregroundColor(textColor)
                                         Spacer()
-                                        Text("\(device.rssi) dBm").foregroundColor(.gray)
+                                        Text("\(device.rssi) dBm").foregroundColor(secondaryTextColor)
                                     }
                                 }
                             }
@@ -400,14 +419,14 @@ struct ContentView: View {
         if route.isNavigating {
             card {
                 Text(t("Rota para \(route.destinationName)", "Route to \(route.destinationName)"))
-                    .font(.headline).foregroundColor(.white)
+                    .font(.headline).foregroundColor(textColor)
                 if let step = route.currentStep {
                     Text(step.instructions)
-                        .font(.title3.bold()).foregroundColor(.white)
+                        .font(.title3.bold()).foregroundColor(textColor)
                     Text(t("Manobra em \(formatDistance(route.distanceToManeuver))", "Maneuver in \(formatDistance(route.distanceToManeuver))"))
-                        .foregroundColor(gold)
+                        .foregroundColor(sectionTitleColor)
                     Text(t("Restante: \(formatDistance(route.remainingDistance))", "Remaining: \(formatDistance(route.remainingDistance))"))
-                        .foregroundColor(.gray)
+                        .foregroundColor(secondaryTextColor)
                 }
                 bigRedButton(t("VER SÓ A LINHA DA ROTA", "SEE ROUTE LINE ONLY"),
                              systemImage: "point.topleft.down.curvedto.point.bottomright.up") {
@@ -421,16 +440,16 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity)
             }
             card {
-                Text(t("Passos", "Steps")).font(.headline).foregroundColor(.white)
+                Text(t("Passos", "Steps")).font(.headline).foregroundColor(textColor)
                 ForEach(Array(route.steps.enumerated()), id: \.offset) { index, step in
                     HStack(alignment: .top) {
                         Image(systemName: index == route.currentStepIndex
                               ? "location.fill" : "circle")
-                            .foregroundColor(index == route.currentStepIndex ? accentRed : .gray)
+                            .foregroundColor(index == route.currentStepIndex ? accentRed : secondaryTextColor)
                         VStack(alignment: .leading) {
-                            Text(step.instructions).foregroundColor(.white)
+                            Text(step.instructions).foregroundColor(textColor)
                             Text(formatDistance(step.distance))
-                                .font(.caption).foregroundColor(.gray)
+                                .font(.caption).foregroundColor(secondaryTextColor)
                         }
                     }
                     .opacity(index < route.currentStepIndex ? 0.4 : 1)
@@ -460,15 +479,15 @@ struct ContentView: View {
             }
             if !route.searchResults.isEmpty {
                 card {
-                    Text(t("Resultados", "Results")).font(.headline).foregroundColor(.white)
+                    Text(t("Resultados", "Results")).font(.headline).foregroundColor(textColor)
                     ForEach(route.searchResults, id: \.self) { item in
                         Button {
                             startRoute(to: item)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name ?? t("Sem nome", "Unnamed")).foregroundColor(.white)
+                                Text(item.name ?? t("Sem nome", "Unnamed")).foregroundColor(textColor)
                                 if let title = item.placemark.title {
-                                    Text(title).font(.caption).foregroundColor(.gray)
+                                    Text(title).font(.caption).foregroundColor(secondaryTextColor)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -483,11 +502,11 @@ struct ContentView: View {
 
     private var settingsTab: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            bgColor.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text(t("Ajustes", "Settings"))
-                        .font(.largeTitle.bold()).foregroundColor(.white)
+                        .font(.largeTitle.bold()).foregroundColor(textColor)
 
                     sectionTitle(t("IDIOMA", "LANGUAGE"))
                     card {
@@ -498,28 +517,41 @@ struct ContentView: View {
                         .pickerStyle(.segmented)
                     }
 
+                    sectionTitle(t("APARÊNCIA", "APPEARANCE"))
+                    card {
+                        Picker(t("Aparência", "Appearance"), selection: $appTheme) {
+                            Text(t("Automático", "Automatic")).tag("auto")
+                            Text(t("Dia", "Day")).tag("day")
+                            Text(t("Noite", "Night")).tag("night")
+                        }
+                        .pickerStyle(.segmented)
+                        Text(t("Automático: branco de dia (6h–18h) e preto à noite, para enxergar melhor no sol.", "Automatic: white during the day (6am–6pm) and black at night, for better visibility in the sun."))
+                            .font(.caption)
+                            .foregroundColor(secondaryTextColor)
+                    }
+
                     sectionTitle(t("VISOR DO POD", "POD DISPLAY"))
                     card {
                         Toggle(t("Mostrar bússola sem rota", "Show compass without a route"), isOn: $compassEnabled)
-                            .foregroundColor(.white).tint(accentRed)
+                            .foregroundColor(textColor).tint(accentRed)
                         Toggle(t("Modo noturno automático", "Automatic night mode"), isOn: $autoNight)
-                            .foregroundColor(.white).tint(accentRed)
+                            .foregroundColor(textColor).tint(accentRed)
                         if !autoNight {
                             Toggle(t("Modo noturno", "Night mode"), isOn: $manualNight)
-                                .foregroundColor(.white).tint(accentRed)
+                                .foregroundColor(textColor).tint(accentRed)
                         }
                         Picker(t("Linha inferior do Pod", "Pod bottom line"), selection: $bottomMode) {
                             ForEach(BottomMode.allCases, id: \.self) { mode in
                                 Text(bottomModeLabel(mode)).tag(mode)
                             }
                         }
-                        .foregroundColor(.white).tint(gold)
+                        .foregroundColor(textColor).tint(sectionTitleColor)
                         if let course = location.courseDegrees {
                             Text(t("Rumo atual: \(Int(course))° (\(TripperProtocol.compassNames[TripperProtocol.compassSector(headingDegrees: course)]))", "Current heading: \(Int(course))° (\(TripperProtocol.compassNames[TripperProtocol.compassSector(headingDegrees: course)]))"))
-                                .foregroundColor(.gray)
+                                .foregroundColor(secondaryTextColor)
                         } else {
                             Text(t("Rumo: aguardando movimento/GPS", "Heading: waiting for movement/GPS"))
-                                .foregroundColor(.gray)
+                                .foregroundColor(secondaryTextColor)
                         }
                     }
 
@@ -538,13 +570,13 @@ struct ContentView: View {
                     sectionTitle(t("REGISTRO", "LOG"))
                     card {
                         if bluetooth.logLines.isEmpty {
-                            Text(t("Sem registros ainda.", "No log entries yet.")).foregroundColor(.gray)
+                            Text(t("Sem registros ainda.", "No log entries yet.")).foregroundColor(secondaryTextColor)
                         }
                         ForEach(Array(bluetooth.logLines.suffix(30).enumerated()),
                                 id: \.offset) { _, line in
                             Text(line)
                                 .font(.caption.monospaced())
-                                .foregroundColor(.gray)
+                                .foregroundColor(secondaryTextColor)
                         }
                     }
                 }
@@ -557,15 +589,15 @@ struct ContentView: View {
 
     private var pinSheet: some View {
         VStack(spacing: 20) {
-            Text(t("PIN do Tripper Pod", "Tripper Pod PIN")).font(.title2.bold()).foregroundColor(.white)
+            Text(t("PIN do Tripper Pod", "Tripper Pod PIN")).font(.title2.bold()).foregroundColor(textColor)
             Text(t("Digite os 6 números que apareceram no visor da moto.", "Enter the 6 numbers shown on the bike display."))
                 .multilineTextAlignment(.center)
-                .foregroundColor(.gray)
+                .foregroundColor(secondaryTextColor)
             TextField("000000", text: $pinText)
                 .keyboardType(.numberPad)
                 .font(.largeTitle.monospaced())
                 .multilineTextAlignment(.center)
-                .foregroundColor(.white)
+                .foregroundColor(textColor)
                 .onChange(of: pinText) { newValue in
                     pinText = String(newValue.filter(\.isNumber).prefix(6))
                 }
@@ -578,7 +610,7 @@ struct ContentView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black)
+        .background(bgColor)
         .presentationDetents([.medium])
     }
 
@@ -606,6 +638,8 @@ struct ContentView: View {
     // MARK: - Atualização 1×/s
 
     private func tick() {
+        let hour = Calendar.current.component(.hour, from: Date())
+        if hour != currentHour { currentHour = hour }
         route.update(with: location.location)
         accumulateKm()
         guard bluetooth.state == .connected else { return }
