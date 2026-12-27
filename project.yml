@@ -12,8 +12,6 @@ targets:
     platform: iOS
     sources:
       - PedroTripper
-    info:
-      path: PedroTripper/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: br.pedro.PedroTripper
