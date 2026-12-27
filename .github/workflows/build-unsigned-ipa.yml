@@ -17,7 +17,7 @@ on:
 jobs:
   build:
     name: Compilar IPA sem assinatura
-    runs-on: macos-latest
+        runs-on: macos-15-intel
     steps:
       - name: Baixar o código
         uses: actions/checkout@v4
