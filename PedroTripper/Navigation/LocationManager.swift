@@ -25,7 +25,6 @@ final class LocationManager: NSObject, ObservableObject {
         manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         manager.distanceFilter = 5
         manager.activityType = .automotiveNavigation
-        manager.allowsBackgroundLocationUpdates = true
         manager.pausesLocationUpdatesAutomatically = false
     }
 
@@ -39,6 +38,7 @@ extension LocationManager: CLLocationManagerDelegate {
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         authorization = manager.authorizationStatus
         if authorization == .authorizedAlways || authorization == .authorizedWhenInUse {
+            manager.allowsBackgroundLocationUpdates = authorization == .authorizedAlways
             manager.startUpdatingLocation()
         }
     }
