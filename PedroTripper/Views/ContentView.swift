@@ -6,6 +6,7 @@ struct ContentView: View {
     @EnvironmentObject var location: LocationManager
     @EnvironmentObject var route: RouteManager
 
+    @AppStorage("appLanguage") private var appLanguage = "pt"
     @State private var selectedTab = 0
     @State private var pinText = ""
     @State private var searchText = ""
@@ -16,10 +17,15 @@ struct ContentView: View {
     @State private var routeStartedShownFor: String?
     @State private var showingRouteLine = false
 
+    /// Texto no idioma escolhido nos Ajustes ("pt" ou "en").
+    private func t(_ pt: String, _ en: String) -> String {
+        appLanguage == "en" ? en : pt
+    }
+
     // Atalhos, recentes e resumo (persistidos)
     @State private var homeAddress = UserDefaults.standard.string(forKey: "shortcutHome") ?? ""
     @State private var workAddress = UserDefaults.standard.string(forKey: "shortcutWork") ?? ""
-    @State private var editingShortcut: String?   // "Casa" ou "Trabalho"
+    @State private var editingShortcut: String?   // "home" ou "work"
     @State private var shortcutDraft = ""
     @State private var recentDestinations: [String] =
         UserDefaults.standard.stringArray(forKey: "recentDestinations") ?? []
@@ -32,6 +38,15 @@ struct ContentView: View {
         case arrival = "Hora de chegada"
         case remaining = "Tempo restante"
         case none = "Nada"
+    }
+
+    private func bottomModeLabel(_ mode: BottomMode) -> String {
+        switch mode {
+        case .totalDistance: return t("Distância total", "Total distance")
+        case .arrival: return t("Hora de chegada", "Arrival time")
+        case .remaining: return t("Tempo restante", "Time remaining")
+        case .none: return t("Nada", "Nothing")
+        }
     }
 
     // MARK: - Tema
@@ -50,22 +65,22 @@ struct ContentView: View {
     private var greeting: String {
         let hour = Calendar.current.component(.hour, from: Date())
         switch hour {
-        case 5..<12: return "Bom dia, Pedro"
-        case 12..<18: return "Boa tarde, Pedro"
-        default: return "Boa noite, Pedro"
+        case 5..<12: return t("Bom dia, Pedro", "Good morning, Pedro")
+        case 12..<18: return t("Boa tarde, Pedro", "Good afternoon, Pedro")
+        default: return t("Boa noite, Pedro", "Good evening, Pedro")
         }
     }
 
     var body: some View {
         TabView(selection: $selectedTab) {
             homeTab
-                .tabItem { Label("Início", systemImage: "house.fill") }
+                .tabItem { Label(t("Início", "Home"), systemImage: "house.fill") }
                 .tag(0)
             motoTab
-                .tabItem { Label("Moto", systemImage: "antenna.radiowaves.left.and.right") }
+                .tabItem { Label(t("Moto", "Bike"), systemImage: "antenna.radiowaves.left.and.right") }
                 .tag(1)
             settingsTab
-                .tabItem { Label("Ajustes", systemImage: "gearshape.fill") }
+                .tabItem { Label(t("Ajustes", "Settings"), systemImage: "gearshape.fill") }
                 .tag(2)
         }
         .tint(accentRed)
@@ -145,24 +160,24 @@ struct ContentView: View {
 
     private var statusShortText: String {
         switch bluetooth.state {
-        case .connected: return "Conectado"
-        case .scanning: return "Procurando…"
-        case .connecting: return "Conectando…"
-        case .awaitingPIN: return "Digite o PIN no Pod"
-        case .bluetoothOff: return "Bluetooth desligado"
-        default: return "Desconectado"
+        case .connected: return t("Conectado", "Connected")
+        case .scanning: return t("Procurando…", "Searching…")
+        case .connecting: return t("Conectando…", "Connecting…")
+        case .awaitingPIN: return t("Digite o PIN no Pod", "Enter the PIN on the Pod")
+        case .bluetoothOff: return t("Bluetooth desligado", "Bluetooth off")
+        default: return t("Desconectado", "Disconnected")
         }
     }
 
     private var statusText: String {
         switch bluetooth.state {
-        case .bluetoothOff: return "Bluetooth desligado/sem permissão"
-        case .idle: return "Desconectado"
-        case .scanning: return "Procurando RE_DISP… (ligue a ignição)"
-        case .connecting: return "Conectando…"
-        case .awaitingPIN: return "Digite o PIN mostrado no Pod"
-        case .connected: return "Conectado ao Tripper Pod ✔"
-        case .disconnected(let reason): return "Desconectado (\(reason))"
+        case .bluetoothOff: return t("Bluetooth desligado/sem permissão", "Bluetooth off / no permission")
+        case .idle: return t("Desconectado", "Disconnected")
+        case .scanning: return t("Procurando RE_DISP… (ligue a ignição)", "Searching for RE_DISP… (turn on the ignition)")
+        case .connecting: return t("Conectando…", "Connecting…")
+        case .awaitingPIN: return t("Digite o PIN mostrado no Pod", "Enter the PIN shown on the Pod")
+        case .connected: return t("Conectado ao Tripper Pod ✔", "Connected to the Tripper Pod ✔")
+        case .disconnected(let reason): return t("Desconectado (\(reason))", "Disconnected (\(reason))")
         }
     }
 
@@ -188,20 +203,20 @@ struct ContentView: View {
 
                     card {
                         HStack(spacing: 12) {
-                            shortcutButton(title: "Casa", systemImage: "house.fill",
-                                           address: homeAddress)
-                            shortcutButton(title: "Trabalho", systemImage: "briefcase.fill",
-                                           address: workAddress)
+                            shortcutButton(key: "home", title: t("Casa", "Home"),
+                                           systemImage: "house.fill", address: homeAddress)
+                            shortcutButton(key: "work", title: t("Trabalho", "Work"),
+                                           systemImage: "briefcase.fill", address: workAddress)
                         }
-                        bigRedButton("ABRIR O MAPA", systemImage: "map.fill") {
+                        bigRedButton(t("ABRIR O MAPA", "OPEN THE MAP"), systemImage: "map.fill") {
                             selectedTab = 1
                         }
                     }
 
-                    sectionTitle("ROTAS RECENTES")
+                    sectionTitle(t("ROTAS RECENTES", "RECENT ROUTES"))
                     card {
                         if recentDestinations.isEmpty {
-                            Text("Você ainda não tem rotas recentes. Quando fizer a primeira viagem, ela aparece aqui.")
+                            Text(t("Você ainda não tem rotas recentes. Quando fizer a primeira viagem, ela aparece aqui.", "No recent routes yet. After your first trip, it will show up here."))
                                 .foregroundColor(.gray)
                         } else {
                             ForEach(recentDestinations, id: \.self) { name in
@@ -224,21 +239,23 @@ struct ContentView: View {
                         }
                     }
 
-                    sectionTitle("RESUMO")
+                    sectionTitle(t("RESUMO", "SUMMARY"))
                     card {
                         HStack {
-                            Text("KM RODADOS")
+                            Text(t("KM RODADOS", "KM RIDDEN"))
                                 .font(.subheadline.bold()).tracking(2)
                                 .foregroundColor(.gray)
                             Spacer()
-                            Text("\(tripCount) viagem(ns)")
+                            Text(t("\(tripCount) viagem(ns)", "\(tripCount) trip(s)"))
                                 .font(.caption.bold())
                                 .foregroundColor(.white)
                                 .padding(.horizontal, 10).padding(.vertical, 5)
                                 .background(accentRed)
                                 .clipShape(Capsule())
                         }
-                        Text(String(format: "%.1f km", totalKm)
+                        Text(appLanguage == "en"
+                             ? String(format: "%.1f km", totalKm)
+                             : String(format: "%.1f km", totalKm)
                                 .replacingOccurrences(of: ".", with: ","))
                             .font(.system(size: 40, weight: .bold, design: .rounded))
                             .foregroundColor(.white)
@@ -249,12 +266,12 @@ struct ContentView: View {
         }
     }
 
-    private func shortcutButton(title: String, systemImage: String,
+    private func shortcutButton(key: String, title: String, systemImage: String,
                                 address: String) -> some View {
         Button {
             if address.isEmpty {
                 shortcutDraft = ""
-                editingShortcut = title
+                editingShortcut = key
             } else {
                 searchDestination(address)
             }
@@ -263,7 +280,7 @@ struct ContentView: View {
                 Image(systemName: systemImage).foregroundColor(accentRed)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.headline).foregroundColor(.white)
-                    Text(address.isEmpty ? "Toque para salvar" : address)
+                    Text(address.isEmpty ? t("Toque para salvar", "Tap to save") : address)
                         .font(.caption).foregroundColor(.gray).lineLimit(1)
                 }
                 Spacer()
@@ -273,23 +290,25 @@ struct ContentView: View {
             .cornerRadius(14)
         }
         .contextMenu {
-            Button("Editar endereço") {
+            Button(t("Editar endereço", "Edit address")) {
                 shortcutDraft = address
-                editingShortcut = title
+                editingShortcut = key
             }
         }
     }
 
     private var shortcutSheet: some View {
         VStack(spacing: 20) {
-            Text("Endereço de \(editingShortcut ?? "")")
+            Text(editingShortcut == "work"
+                 ? t("Endereço do Trabalho", "Work address")
+                 : t("Endereço de Casa", "Home address"))
                 .font(.title2.bold()).foregroundColor(.white)
-            TextField("Rua, número, bairro, cidade", text: $shortcutDraft)
+            TextField(t("Rua, número, bairro, cidade", "Street, number, district, city"), text: $shortcutDraft)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
-            bigRedButton("SALVAR", systemImage: "checkmark") {
+            bigRedButton(t("SALVAR", "SAVE"), systemImage: "checkmark") {
                 let value = shortcutDraft.trimmingCharacters(in: .whitespaces)
-                if editingShortcut == "Casa" {
+                if editingShortcut == "home" {
                     homeAddress = value
                     UserDefaults.standard.set(value, forKey: "shortcutHome")
                 } else {
@@ -299,7 +318,7 @@ struct ContentView: View {
                 editingShortcut = nil
                 if !value.isEmpty { searchDestination(value) }
             }
-            Button("Cancelar") { editingShortcut = nil }
+            Button(t("Cancelar", "Cancel")) { editingShortcut = nil }
                 .foregroundColor(.gray)
         }
         .padding(24)
@@ -318,7 +337,7 @@ struct ContentView: View {
                     VStack(spacing: 6) {
                         Text("PedroTripper")
                             .font(.largeTitle.bold()).foregroundColor(.white)
-                        Text("Conecte-se ao visor da sua moto")
+                        Text(t("Conecte-se ao visor da sua moto", "Connect to your bike display"))
                             .foregroundColor(.gray)
                         statusPill.padding(.top, 6)
                     }
@@ -327,22 +346,22 @@ struct ContentView: View {
                     if bluetooth.isConnected {
                         card {
                             Text(statusText).foregroundColor(.white)
-                            bigRedButton("VOLTAR AO RELÓGIO", systemImage: "clock.fill") {
+                            bigRedButton(t("VOLTAR AO RELÓGIO", "BACK TO CLOCK"), systemImage: "clock.fill") {
                                 bluetooth.returnToClock()
                             }
-                            Button("Desconectar", role: .destructive) {
+                            Button(t("Desconectar", "Disconnect"), role: .destructive) {
                                 bluetooth.disconnect()
                             }
                             .frame(maxWidth: .infinity)
                         }
                     } else {
                         bigRedButton(
-                            bluetooth.state == .scanning ? "PROCURANDO…" : "PROCURAR A MOTO",
+                            bluetooth.state == .scanning ? t("PROCURANDO…", "SEARCHING…") : t("PROCURAR A MOTO", "FIND THE BIKE"),
                             systemImage: "antenna.radiowaves.left.and.right"
                         ) {
                             bluetooth.startScan()
                         }
-                        Button("Reconectar no Pod conhecido") {
+                        Button(t("Reconectar no Pod conhecido", "Reconnect to known Pod")) {
                             bluetooth.reconnectKnown()
                         }
                         .foregroundColor(gold)
@@ -350,7 +369,7 @@ struct ContentView: View {
                     }
 
                     if !bluetooth.discovered.isEmpty {
-                        sectionTitle("ENCONTRADOS")
+                        sectionTitle(t("ENCONTRADOS", "FOUND"))
                         card {
                             ForEach(bluetooth.discovered) { device in
                                 Button {
@@ -368,7 +387,7 @@ struct ContentView: View {
                         }
                     }
 
-                    sectionTitle("NAVEGAÇÃO")
+                    sectionTitle(t("NAVEGAÇÃO", "NAVIGATION"))
                     navigationContent
                 }
                 .padding(18)
@@ -380,21 +399,21 @@ struct ContentView: View {
     private var navigationContent: some View {
         if route.isNavigating {
             card {
-                Text("Rota para \(route.destinationName)")
+                Text(t("Rota para \(route.destinationName)", "Route to \(route.destinationName)"))
                     .font(.headline).foregroundColor(.white)
                 if let step = route.currentStep {
                     Text(step.instructions)
                         .font(.title3.bold()).foregroundColor(.white)
-                    Text("Manobra em \(formatDistance(route.distanceToManeuver))")
+                    Text(t("Manobra em \(formatDistance(route.distanceToManeuver))", "Maneuver in \(formatDistance(route.distanceToManeuver))"))
                         .foregroundColor(gold)
-                    Text("Restante: \(formatDistance(route.remainingDistance))")
+                    Text(t("Restante: \(formatDistance(route.remainingDistance))", "Remaining: \(formatDistance(route.remainingDistance))"))
                         .foregroundColor(.gray)
                 }
-                bigRedButton("VER SÓ A LINHA DA ROTA",
+                bigRedButton(t("VER SÓ A LINHA DA ROTA", "SEE ROUTE LINE ONLY"),
                              systemImage: "point.topleft.down.curvedto.point.bottomright.up") {
                     showingRouteLine = true
                 }
-                Button("Encerrar rota", role: .destructive) {
+                Button(t("Encerrar rota", "End route"), role: .destructive) {
                     route.stopRoute()
                     routeStartedShownFor = nil
                     lastKmLocation = nil
@@ -402,7 +421,7 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity)
             }
             card {
-                Text("Passos").font(.headline).foregroundColor(.white)
+                Text(t("Passos", "Steps")).font(.headline).foregroundColor(.white)
                 ForEach(Array(route.steps.enumerated()), id: \.offset) { index, step in
                     HStack(alignment: .top) {
                         Image(systemName: index == route.currentStepIndex
@@ -420,10 +439,10 @@ struct ContentView: View {
         } else {
             card {
                 HStack(spacing: 10) {
-                    TextField("Para onde vamos?", text: $searchText)
+                    TextField(t("Para onde vamos?", "Where to?"), text: $searchText)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit { route.search(query: searchText, near: location.location) }
-                    Button("Buscar") {
+                    Button(t("Buscar", "Search")) {
                         route.search(query: searchText, near: location.location)
                     }
                     .font(.headline.bold())
@@ -433,7 +452,7 @@ struct ContentView: View {
                     .cornerRadius(10)
                 }
                 if route.isCalculating {
-                    ProgressView("Calculando rota…").tint(accentRed)
+                    ProgressView(t("Calculando rota…", "Calculating route…")).tint(accentRed)
                 }
                 if let error = route.errorMessage {
                     Text(error).foregroundColor(accentRed)
@@ -441,13 +460,13 @@ struct ContentView: View {
             }
             if !route.searchResults.isEmpty {
                 card {
-                    Text("Resultados").font(.headline).foregroundColor(.white)
+                    Text(t("Resultados", "Results")).font(.headline).foregroundColor(.white)
                     ForEach(route.searchResults, id: \.self) { item in
                         Button {
                             startRoute(to: item)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name ?? "Sem nome").foregroundColor(.white)
+                                Text(item.name ?? t("Sem nome", "Unnamed")).foregroundColor(.white)
                                 if let title = item.placemark.title {
                                     Text(title).font(.caption).foregroundColor(.gray)
                                 }
@@ -467,37 +486,46 @@ struct ContentView: View {
             Color.black.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("Ajustes")
+                    Text(t("Ajustes", "Settings"))
                         .font(.largeTitle.bold()).foregroundColor(.white)
 
-                    sectionTitle("VISOR DO POD")
+                    sectionTitle(t("IDIOMA", "LANGUAGE"))
                     card {
-                        Toggle("Mostrar bússola sem rota", isOn: $compassEnabled)
+                        Picker(t("Idioma", "Language"), selection: $appLanguage) {
+                            Text("Português").tag("pt")
+                            Text("English").tag("en")
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    sectionTitle(t("VISOR DO POD", "POD DISPLAY"))
+                    card {
+                        Toggle(t("Mostrar bússola sem rota", "Show compass without a route"), isOn: $compassEnabled)
                             .foregroundColor(.white).tint(accentRed)
-                        Toggle("Modo noturno automático", isOn: $autoNight)
+                        Toggle(t("Modo noturno automático", "Automatic night mode"), isOn: $autoNight)
                             .foregroundColor(.white).tint(accentRed)
                         if !autoNight {
-                            Toggle("Modo noturno", isOn: $manualNight)
+                            Toggle(t("Modo noturno", "Night mode"), isOn: $manualNight)
                                 .foregroundColor(.white).tint(accentRed)
                         }
-                        Picker("Linha inferior do Pod", selection: $bottomMode) {
+                        Picker(t("Linha inferior do Pod", "Pod bottom line"), selection: $bottomMode) {
                             ForEach(BottomMode.allCases, id: \.self) { mode in
-                                Text(mode.rawValue).tag(mode)
+                                Text(bottomModeLabel(mode)).tag(mode)
                             }
                         }
                         .foregroundColor(.white).tint(gold)
                         if let course = location.courseDegrees {
-                            Text("Rumo atual: \(Int(course))° (\(TripperProtocol.compassNames[TripperProtocol.compassSector(headingDegrees: course)]))")
+                            Text(t("Rumo atual: \(Int(course))° (\(TripperProtocol.compassNames[TripperProtocol.compassSector(headingDegrees: course)]))", "Current heading: \(Int(course))° (\(TripperProtocol.compassNames[TripperProtocol.compassSector(headingDegrees: course)]))"))
                                 .foregroundColor(.gray)
                         } else {
-                            Text("Rumo: aguardando movimento/GPS")
+                            Text(t("Rumo: aguardando movimento/GPS", "Heading: waiting for movement/GPS"))
                                 .foregroundColor(.gray)
                         }
                     }
 
-                    sectionTitle("DADOS")
+                    sectionTitle(t("DADOS", "DATA"))
                     card {
-                        Button("Apagar rotas recentes e resumo", role: .destructive) {
+                        Button(t("Apagar rotas recentes e resumo", "Delete recent routes and summary"), role: .destructive) {
                             recentDestinations = []
                             totalKm = 0
                             tripCount = 0
@@ -507,10 +535,10 @@ struct ContentView: View {
                         }
                     }
 
-                    sectionTitle("REGISTRO")
+                    sectionTitle(t("REGISTRO", "LOG"))
                     card {
                         if bluetooth.logLines.isEmpty {
-                            Text("Sem registros ainda.").foregroundColor(.gray)
+                            Text(t("Sem registros ainda.", "No log entries yet.")).foregroundColor(.gray)
                         }
                         ForEach(Array(bluetooth.logLines.suffix(30).enumerated()),
                                 id: \.offset) { _, line in
@@ -529,8 +557,8 @@ struct ContentView: View {
 
     private var pinSheet: some View {
         VStack(spacing: 20) {
-            Text("PIN do Tripper Pod").font(.title2.bold()).foregroundColor(.white)
-            Text("Digite os 6 números que apareceram no visor da moto.")
+            Text(t("PIN do Tripper Pod", "Tripper Pod PIN")).font(.title2.bold()).foregroundColor(.white)
+            Text(t("Digite os 6 números que apareceram no visor da moto.", "Enter the 6 numbers shown on the bike display."))
                 .multilineTextAlignment(.center)
                 .foregroundColor(.gray)
             TextField("000000", text: $pinText)
@@ -541,7 +569,7 @@ struct ContentView: View {
                 .onChange(of: pinText) { newValue in
                     pinText = String(newValue.filter(\.isNumber).prefix(6))
                 }
-            bigRedButton("CONECTAR", systemImage: "checkmark") {
+            bigRedButton(t("CONECTAR", "CONNECT"), systemImage: "checkmark") {
                 bluetooth.submitPIN(pinText)
                 pinText = ""
             }
@@ -631,7 +659,7 @@ struct ContentView: View {
 
     private func formatDistance(_ meters: Double) -> String {
         if meters < 1000 { return "\(Int(meters.rounded())) m" }
-        return String(format: "%.1f km", meters / 1000)
-            .replacingOccurrences(of: ".", with: ",")
+        let text = String(format: "%.1f km", meters / 1000)
+        return appLanguage == "en" ? text : text.replacingOccurrences(of: ".", with: ",")
     }
 }
