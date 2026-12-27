@@ -1,0 +1,64 @@
+name: Build PedroTripper (IPA sem assinatura)
+
+# Compila o app para iPhone em um Mac da nuvem (GitHub Actions) e gera um
+# .ipa SEM assinatura, para instalar com SideStore/AltStore usando a conta
+# Apple gratuita do próprio usuário. Nenhuma credencial é usada aqui.
+#
+# Como disparar:
+#   - Manualmente: aba "Actions" do repositório -> este workflow -> "Run workflow"
+#   - Automaticamente: a cada push
+#
+# O resultado fica em Actions -> execução -> Artifacts -> PedroTripper-unsigned-ipa
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  build:
+    name: Compilar IPA sem assinatura
+    runs-on: macos-latest
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Instalar o XcodeGen
+        run: brew install xcodegen
+
+      - name: Gerar o projeto Xcode
+        run: xcodegen generate
+
+      - name: Compilar para iPhone (sem assinatura)
+        run: |
+          xcodebuild \
+            -project PedroTripper.xcodeproj \
+            -scheme PedroTripper \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Empacotar o .ipa
+        run: |
+          APP_PATH=$(find build -name 'PedroTripper.app' -type d | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "PedroTripper.app não encontrado após a compilação."
+            exit 1
+          fi
+          echo "App compilado: $APP_PATH"
+          rm -rf Payload PedroTripper-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r PedroTripper-unsigned.ipa Payload
+          ls -lh PedroTripper-unsigned.ipa
+
+      - name: Publicar o IPA como artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PedroTripper-unsigned-ipa
+          path: PedroTripper-unsigned.ipa
+          if-no-files-found: error
