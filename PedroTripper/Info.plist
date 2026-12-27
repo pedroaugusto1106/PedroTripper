@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Pedro Tripper</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>O Pedro Tripper usa o Bluetooth para conectar no visor Tripper Pod da sua moto e mostrar as setas de navegação.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>O Pedro Tripper usa o Bluetooth para receber as respostas do visor Tripper Pod da sua moto.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>O Pedro Tripper usa sua localização para calcular a rota e mostrar a próxima manobra no visor da moto.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>O Pedro Tripper usa sua localização em segundo plano, com a tela bloqueada, para continuar a navegação no visor da moto durante o trajeto.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>bluetooth-central</string>
+		<string>bluetooth-peripheral</string>
+		<string>location</string>
+	</array>
+	<key>UILaunchStoryboardName</key>
+	<string></string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+</dict>
+</plist>
