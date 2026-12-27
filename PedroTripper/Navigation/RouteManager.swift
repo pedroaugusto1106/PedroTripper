@@ -45,7 +45,8 @@ final class RouteManager: ObservableObject {
     /// só o caminho a seguir (sem o mapa inteiro).
     var routeCoordinates: [CLLocationCoordinate2D] {
         guard let polyline = route?.polyline, polyline.pointCount > 0 else { return [] }
-        return polyline.points().map(\.coordinate)
+        let buffer = UnsafeBufferPointer(start: polyline.points(), count: polyline.pointCount)
+        return buffer.map(\.coordinate)
     }
 
     // MARK: - Busca
