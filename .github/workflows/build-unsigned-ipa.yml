@@ -16,8 +16,12 @@ on:
 
 jobs:
   build:
-    name: Compilar IPA sem assinatura
-    runs-on: macos-15-intel
+    name: Compilar IPA sem assinatura (${{ matrix.runner }})
+    strategy:
+    fail-fast: false
+    matrix:
+    runner: [macos-26, macos-15, macos-26-intel, macos-15-intel, xcode-27]
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Baixar o código
         uses: actions/checkout@v4
@@ -59,6 +63,6 @@ jobs:
       - name: Publicar o IPA como artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PedroTripper-unsigned-ipa
+          name: PedroTripper-unsigned-ipa-${{ matrix.runner }}
           path: PedroTripper-unsigned.ipa
           if-no-files-found: error
