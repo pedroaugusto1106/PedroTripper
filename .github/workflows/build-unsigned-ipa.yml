@@ -18,9 +18,9 @@ jobs:
   build:
     name: Compilar IPA sem assinatura (${{ matrix.runner }})
     strategy:
-    fail-fast: false
-    matrix:
-    runner: [macos-26, macos-15, macos-26-intel, macos-15-intel, xcode-27]
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-15, macos-26-intel, macos-15-intel, xcode-27]
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Baixar o código
