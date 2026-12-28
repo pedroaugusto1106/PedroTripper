@@ -27,7 +27,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Instalar o XcodeGen
-        run: brew install xcodegen
+        run: |
+          curl -L --retry 5 --retry-delay 10 -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip
+          unzip -q xcodegen.zip
+          sudo mv xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          xcodegen --version
 
       - name: Gerar o projeto Xcode
         run: xcodegen generate
@@ -54,6 +58,8 @@ jobs:
             exit 1
           fi
           echo "App compilado: $APP_PATH"
+          /usr/libexec/PlistBuddy -c 'Print :NSBluetoothAlwaysUsageDescription' "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :NSLocationWhenInUseUsageDescription' "$APP_PATH/Info.plist"
           rm -rf Payload PedroTripper-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
