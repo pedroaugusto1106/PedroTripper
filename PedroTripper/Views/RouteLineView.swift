@@ -16,10 +16,18 @@ struct RouteNavigationView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("appLanguage") private var appLanguage = "pt"
     @AppStorage("mapBackground") private var mapBackground = "map"  // "map" ou "clean"
+    @AppStorage("speedAlertEnabled") private var speedAlertEnabled = false
+    @AppStorage("speedAlertLimitKmh") private var speedAlertLimitKmh = 80.0
     var isDayTheme: Bool
 
     private func t(_ pt: String, _ en: String) -> String {
         appLanguage == "en" ? en : pt
+    }
+
+    /// Acima do limite definido pelo Pedro nos Ajustes (não é o
+    /// limite da via): velocidade em vermelho + aviso na tela.
+    private var isOverSpeedLimit: Bool {
+        speedAlertEnabled && location.speedKmh > speedAlertLimitKmh
     }
 
     var body: some View {
@@ -47,18 +55,43 @@ struct RouteNavigationView: View {
                     .frame(maxWidth: .infinity)
                     .background(.black.opacity(0.55))
                 }
+                if route.isRerouting {
+                    HStack(spacing: 8) {
+                        ProgressView().tint(.white)
+                        Text(t("Recalculando rota…", "Rerouting…"))
+                            .font(.subheadline.bold())
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(.black.opacity(0.65))
+                    .cornerRadius(20)
+                    .padding(.top, 10)
+                }
                 Spacer()
+                if isOverSpeedLimit {
+                    Label(t("Acima do seu limite de \(Int(speedAlertLimitKmh)) km/h",
+                            "Above your \(Int(speedAlertLimitKmh)) km/h limit"),
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.headline.bold())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(.red)
+                        .cornerRadius(20)
+                        .padding(.bottom, 10)
+                }
                 HStack {
                     VStack(alignment: .leading) {
                         Text("\(Int(location.speedKmh.rounded()))")
                             .font(.largeTitle.bold().monospacedDigit())
+                            .foregroundStyle(isOverSpeedLimit ? .red : .white)
                         Text("km/h").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     VStack(alignment: .trailing) {
                         Text(formatDistance(route.remainingDistance))
                             .font(.title2.bold().monospacedDigit())
-                        Text(t("restante", "remaining"))
+                        Text(t("restante • chegada \(formatTime(route.arrivalDate))",
+                               "remaining • arrives \(formatTime(route.arrivalDate))"))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -87,6 +120,14 @@ struct RouteNavigationView: View {
         let text = String(format: "%.1f km", meters / 1000)
         return appLanguage == "en" ? text : text.replacingOccurrences(of: ".", with: ",")
     }
+
+    private func formatTime(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: appLanguage == "en" ? "en_US" : "pt_BR")
+        formatter.timeStyle = .short
+        formatter.dateStyle = .none
+        return formatter.string(from: date)
+    }
 }
 
 struct RouteLineView: View {
@@ -109,8 +150,10 @@ struct RouteLineView: View {
         let coordinates = route.routeCoordinates
         guard coordinates.count > 1 else { return }
 
-        // Origem: posição atual (ou início da rota, se ainda sem GPS).
-        let origin = location.location?.coordinate ?? coordinates[0]
+        // Origem: posição colada na linha quando sobre a rota
+        // (snap), senão a posição real (ou o início, sem GPS).
+        let origin = route.snappedCoordinate
+            ?? location.location?.coordinate ?? coordinates[0]
         let heading = location.courseDegrees ?? bearing(from: coordinates[0],
                                                         to: coordinates[1])
 

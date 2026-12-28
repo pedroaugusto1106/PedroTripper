@@ -18,7 +18,9 @@ struct RouteMapView: UIViewRepresentable {
         let mapView = MKMapView()
         mapView.delegate = context.coordinator
         mapView.mapType = .standard
-        mapView.showsUserLocation = true
+        // A posição é desenhada por nós (snap na linha); o ponto
+        // azul do sistema só aparece fora da rota.
+        mapView.showsUserLocation = false
         mapView.showsCompass = false
         mapView.showsScale = false
         mapView.isRotateEnabled = true
@@ -30,14 +32,14 @@ struct RouteMapView: UIViewRepresentable {
     func updateUIView(_ mapView: MKMapView, context: Context) {
         mapView.overrideUserInterfaceStyle = isDayTheme ? .light : .dark
 
-        // Linha da rota (recria só quando a rota muda).
+        // Linha da rota (recria quando a rota muda ou recalcula —
+        // routeVersion cobre recálculo com mesmo nº de pontos).
         let coordinates = route.routeCoordinates
-        let routeKey = coordinates.count
-        if context.coordinator.routePointCount != routeKey {
-            context.coordinator.routePointCount = routeKey
+        if context.coordinator.routeVersion != route.routeVersion {
+            context.coordinator.routeVersion = route.routeVersion
             mapView.removeOverlays(mapView.overlays)
             mapView.removeAnnotations(mapView.annotations.filter {
-                !($0 is MKUserLocation)
+                !($0 is MKUserLocation) && !($0 is SnapAnnotation)
             })
             if coordinates.count > 1 {
                 // Contorno escuro por baixo + linha ciano grossa por cima.
@@ -56,16 +58,37 @@ struct RouteMapView: UIViewRepresentable {
             }
         }
 
-        // Câmera: segue a posição, rumo para cima, zoom conforme a
-        // velocidade e a proximidade da próxima manobra.
+        // Snap visual: sobre a rota (< 40 m) a seta cola na linha;
+        // fora dela, volta o ponto azul na posição real.
+        let snapped = route.snappedCoordinate
+        mapView.showsUserLocation = snapped == nil
+        if let snapped {
+            if let existing = mapView.annotations
+                .first(where: { $0 is SnapAnnotation }) as? SnapAnnotation {
+                existing.coordinate = snapped
+            } else {
+                let annotation = SnapAnnotation()
+                annotation.coordinate = snapped
+                mapView.addAnnotation(annotation)
+            }
+        } else {
+            mapView.removeAnnotations(mapView.annotations.filter {
+                $0 is SnapAnnotation
+            })
+        }
+
+        // Câmera: segue a posição (colada na linha, se houver),
+        // rumo para cima, zoom conforme a velocidade e a
+        // proximidade da próxima manobra.
         guard let current = location.location else { return }
+        let center = snapped ?? current.coordinate
         let heading = location.courseDegrees
             ?? context.coordinator.lastHeading
         context.coordinator.lastHeading = heading
         let speedAltitude = 500 + location.speedKmh * 35
         let maneuverAltitude = max(450, min(3200, route.distanceToManeuver * 4))
         let altitude = min(speedAltitude, maneuverAltitude)
-        let camera = MKMapCamera(lookingAtCenter: current.coordinate,
+        let camera = MKMapCamera(lookingAtCenter: center,
                                  fromDistance: altitude,
                                  pitch: 0,
                                  heading: heading)
@@ -73,8 +96,41 @@ struct RouteMapView: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, MKMapViewDelegate {
-        var routePointCount: Int = -1
+        var routeVersion: Int = -1
         var lastHeading: Double = 0
+
+        func mapView(_ mapView: MKMapView,
+                     viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            guard annotation is SnapAnnotation else { return nil }
+            let identifier = "snapArrow"
+            let view = mapView.dequeueReusableAnnotationView(
+                withIdentifier: identifier)
+                ?? MKAnnotationView(annotation: annotation,
+                                    reuseIdentifier: identifier)
+            view.annotation = annotation
+            view.image = Coordinator.arrowImage
+            view.canShowCallout = false
+            return view
+        }
+
+        /// Seta branca com contorno, apontando para cima (o mapa já
+        /// gira com o rumo para cima).
+        static let arrowImage: UIImage = {
+            let size = CGSize(width: 36, height: 36)
+            return UIGraphicsImageRenderer(size: size).image { _ in
+                let path = UIBezierPath()
+                path.move(to: CGPoint(x: 18, y: 2))
+                path.addLine(to: CGPoint(x: 32, y: 32))
+                path.addLine(to: CGPoint(x: 18, y: 24))
+                path.addLine(to: CGPoint(x: 4, y: 32))
+                path.close()
+                UIColor.white.setFill()
+                path.fill()
+                UIColor.black.withAlphaComponent(0.6).setStroke()
+                path.lineWidth = 2
+                path.stroke()
+            }
+        }()
 
         func mapView(_ mapView: MKMapView,
                      rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
@@ -98,3 +154,6 @@ struct RouteMapView: UIViewRepresentable {
 
 /// Marca a polilinha de contorno (desenhada mais grossa e escura).
 final class RouteCasingPolyline: MKPolyline {}
+
+/// Marcador da posição colada na linha da rota (snap).
+final class SnapAnnotation: MKPointAnnotation {}

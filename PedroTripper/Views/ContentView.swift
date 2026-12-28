@@ -9,6 +9,16 @@ struct ContentView: View {
     @AppStorage("appLanguage") private var appLanguage = "pt"
     @AppStorage("appTheme") private var appTheme = "auto"   // "auto", "day" ou "night"
     @AppStorage("mapBackground") private var mapBackground = "map"  // "map" ou "clean"
+    @AppStorage("voiceEnabled") private var voiceEnabled = true
+    @AppStorage("speedAlertEnabled") private var speedAlertEnabled = false
+    @AppStorage("speedAlertLimitKmh") private var speedAlertLimitKmh = 80.0
+    @AppStorage("autoReconnect") private var autoReconnect = true
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var voiceGuide = VoiceGuide()
+    @State private var overSpeedSince: Date?
+    @State private var lastSpeedAlertAt = Date.distantPast
+    @State private var tickCount = 0
+    @State private var arrivalAnnounced = false
     @State private var currentHour = Calendar.current.component(.hour, from: Date())
     @State private var selectedTab = 0
     @State private var pinText = ""
@@ -106,7 +116,13 @@ struct ContentView: View {
         }
         .tint(accentRed)
         .preferredColorScheme(isDayTheme ? .light : .dark)
-        .onAppear { location.requestPermissionAndStart() }
+        .onAppear {
+            location.requestPermissionAndStart()
+            bluetooth.attemptAutoReconnect()
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { bluetooth.attemptAutoReconnect() }
+        }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             tick()
         }
@@ -437,6 +453,24 @@ struct ContentView: View {
                         .foregroundColor(sectionTitleColor)
                     Text(t("Restante: \(formatDistance(route.remainingDistance))", "Remaining: \(formatDistance(route.remainingDistance))"))
                         .foregroundColor(secondaryTextColor)
+                    Text(t("Chegada às \(formatTime(route.arrivalDate)) • faltam \(formatDuration(route.remainingTravelTime))",
+                           "Arrives at \(formatTime(route.arrivalDate)) • \(formatDuration(route.remainingTravelTime)) to go"))
+                        .foregroundColor(secondaryTextColor)
+                }
+                if isOverSpeedLimit {
+                    Label(t("Acima do seu limite de \(Int(speedAlertLimitKmh)) km/h",
+                            "Above your \(Int(speedAlertLimitKmh)) km/h limit"),
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.headline.bold())
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(accentRed)
+                        .cornerRadius(12)
+                }
+                if route.isRerouting {
+                    ProgressView(t("Recalculando rota…", "Rerouting…"))
+                        .tint(accentRed)
+                        .foregroundColor(textColor)
                 }
                 bigRedButton(t("VER A ROTA NO MAPA", "SEE ROUTE ON MAP"),
                              systemImage: "point.topleft.down.curvedto.point.bottomright.up") {
@@ -444,6 +478,8 @@ struct ContentView: View {
                 }
                 Button(t("Encerrar rota", "End route"), role: .destructive) {
                     route.stopRoute()
+                    voiceGuide.reset()
+                    overSpeedSince = nil
                     routeStartedShownFor = nil
                     lastKmLocation = nil
                 }
@@ -561,8 +597,38 @@ struct ContentView: View {
                             .foregroundColor(secondaryTextColor)
                     }
 
+                    sectionTitle(t("VOZ E ALERTAS", "VOICE & ALERTS"))
+                    card {
+                        Toggle(t("Voz nas manobras", "Voice guidance"), isOn: $voiceEnabled)
+                            .foregroundColor(textColor).tint(accentRed)
+                        Text(t("O celular fala a manobra a 500 m, 200 m e na hora, no fone ou intercomunicador, sem cortar a música.",
+                               "Your phone speaks each maneuver at 500 m, 200 m and right at the turn, through your earbuds or intercom, without cutting the music."))
+                            .font(.caption)
+                            .foregroundColor(secondaryTextColor)
+                        Toggle(t("Aviso de velocidade", "Speed warning"), isOn: $speedAlertEnabled)
+                            .foregroundColor(textColor).tint(accentRed)
+                        if speedAlertEnabled {
+                            Stepper(value: $speedAlertLimitKmh, in: 30...120, step: 10) {
+                                Text(t("Meu limite: \(Int(speedAlertLimitKmh)) km/h",
+                                       "My limit: \(Int(speedAlertLimitKmh)) km/h"))
+                                    .foregroundColor(textColor)
+                            }
+                            .tint(accentRed)
+                        }
+                        Text(t("O limite é definido por você, não é o limite da via — o mapa não informa a velocidade permitida de cada rua. Passando do seu limite por mais de 5 segundos, a tela destaca e a voz avisa.",
+                               "This limit is set by you, not the road's speed limit — the map does not provide the allowed speed for each street. Above your limit for over 5 seconds, the screen highlights it and the voice warns you."))
+                            .font(.caption)
+                            .foregroundColor(secondaryTextColor)
+                    }
+
                     sectionTitle(t("VISOR DO POD", "POD DISPLAY"))
                     card {
+                        Toggle(t("Reconectar sozinho no Pod", "Reconnect to the Pod automatically"), isOn: $autoReconnect)
+                            .foregroundColor(textColor).tint(accentRed)
+                        Text(t("Ao abrir o aplicativo ou ligar a ignição, ele conecta no visor conhecido sem você tocar em nada (sem PIN, já pareado).",
+                               "When you open the app or turn on the ignition, it connects to the known display by itself (no PIN, already paired)."))
+                            .font(.caption)
+                            .foregroundColor(secondaryTextColor)
                         Toggle(t("Mostrar bússola sem rota", "Show compass without a route"), isOn: $compassEnabled)
                             .foregroundColor(textColor).tint(accentRed)
                         Toggle(t("Modo noturno automático", "Automatic night mode"), isOn: $autoNight)
@@ -654,6 +720,9 @@ struct ContentView: View {
     }
 
     private func startRoute(to item: MKMapItem) {
+        voiceGuide.reset()
+        arrivalAnnounced = false
+        overSpeedSince = nil
         route.startRoute(to: item, from: location.location)
         tripCount += 1
         UserDefaults.standard.set(tripCount, forKey: "tripCount")
@@ -668,11 +737,21 @@ struct ContentView: View {
 
     // MARK: - Atualização 1×/s
 
+    private var isOverSpeedLimit: Bool {
+        speedAlertEnabled && location.speedKmh > speedAlertLimitKmh
+    }
+
     private func tick() {
         let hour = Calendar.current.component(.hour, from: Date())
         if hour != currentHour { currentHour = hour }
+        tickCount += 1
         route.update(with: location.location)
         accumulateKm()
+        // Reconexão automática periódica (a cada ~30 s): cobre ligar
+        // a ignição com o aplicativo já aberto.
+        if tickCount % 30 == 0 { bluetooth.attemptAutoReconnect() }
+        announceVoiceGuidance()
+        checkSpeedAlert()
         guard bluetooth.state == .connected else { return }
 
         if route.arrived {
@@ -720,6 +799,71 @@ struct ContentView: View {
             bluetooth.showScreen(TripperProtocol.compassPacket(
                 headingDegrees: course, night: night))
         }
+    }
+
+    /// Voz nas manobras (500 m / 200 m / na hora) e chegada falada,
+    /// no idioma dos Ajustes. Funciona mesmo sem o Pod conectado.
+    private func announceVoiceGuidance() {
+        guard voiceEnabled else { return }
+        if route.arrived {
+            if !arrivalAnnounced {
+                arrivalAnnounced = true
+                voiceGuide.announceArrival(
+                    destinationName: route.arrivedDestinationName,
+                    language: appLanguage)
+            }
+            return
+        }
+        guard route.isNavigating, route.currentStep != nil else { return }
+        // A distância é até o fim do passo atual, ou seja, até o
+        // começo da próxima manobra: é ela que a voz anuncia (no
+        // último passo, anuncia a chegada).
+        let instructions = route.nextStep?.instructions
+            ?? t("você chegará ao destino", "you will arrive at your destination")
+        voiceGuide.announceManeuver(
+            instructions: instructions,
+            distanceMeters: route.distanceToManeuver,
+            stepKey: "\(route.routeVersion)|\(route.currentStepIndex)",
+            language: appLanguage)
+    }
+
+    /// Aviso de velocidade: acima do limite definido pelo Pedro por
+    /// mais de 5 s → bipe + voz curta, no máximo 1×/min enquanto
+    /// continuar acima. O destaque visual é `isOverSpeedLimit`.
+    private func checkSpeedAlert() {
+        guard speedAlertEnabled, route.isNavigating else {
+            overSpeedSince = nil
+            return
+        }
+        let now = Date()
+        if location.speedKmh > speedAlertLimitKmh {
+            if overSpeedSince == nil { overSpeedSince = now }
+            let sustained = now.timeIntervalSince(overSpeedSince ?? now) > 5
+            if sustained, now.timeIntervalSince(lastSpeedAlertAt) >= 60 {
+                lastSpeedAlertAt = now
+                if voiceEnabled {
+                    voiceGuide.announceSpeed(
+                        limitKmh: Int(speedAlertLimitKmh),
+                        language: appLanguage)
+                }
+            }
+        } else if location.speedKmh < speedAlertLimitKmh - 3 {
+            overSpeedSince = nil
+        }
+    }
+
+    private func formatTime(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: appLanguage == "en" ? "en_US" : "pt_BR")
+        formatter.timeStyle = .short
+        formatter.dateStyle = .none
+        return formatter.string(from: date)
+    }
+
+    private func formatDuration(_ seconds: TimeInterval) -> String {
+        let minutes = max(1, Int((seconds / 60).rounded()))
+        if minutes < 60 { return "\(minutes) min" }
+        return "\(minutes / 60)h\(String(format: "%02d", minutes % 60))"
     }
 
     /// Soma ao total a distância percorrida enquanto navega.
