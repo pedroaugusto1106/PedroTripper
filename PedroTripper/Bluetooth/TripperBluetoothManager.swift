@@ -47,6 +47,17 @@ final class TripperBluetoothManager: NSObject, ObservableObject {
     private var keepaliveTimer: Timer?
     private var userDisconnected = false
     private var clockReturnRequested = false
+    private var lastAutoReconnectAttemptAt = Date.distantPast
+    private var autoConnectToken = 0
+    private var suppressNextAutoReconnect = false
+
+    /// Reconectar sozinho no Pod conhecido (Ajustes, padrão ligado).
+    /// Lido direto do UserDefaults para valer também fora da tela.
+    var autoReconnectEnabled: Bool {
+        UserDefaults.standard.object(forKey: "autoReconnect") as? Bool ?? true
+    }
+
+    var hasKnownPod: Bool { knownDeviceUUID != nil }
 
     private let knownDeviceKey = "knownTripperPodUUID"
     private var knownDeviceUUID: UUID? {
@@ -106,6 +117,47 @@ final class TripperBluetoothManager: NSObject, ObservableObject {
         state = .connecting
         log("Reconectando no Tripper Pod conhecido…")
         central.connect(peripheral, options: nil)
+    }
+
+    /// Reconexão automática: ao abrir/voltar ao app, quando o
+    /// Bluetooth liga e periodicamente (tick da tela). Se houver Pod
+    /// conhecido e não estiver conectado/procurando, tenta conectar
+    /// direto nele — já pareado, não pede PIN (handshake de retomada).
+    /// Respeita o "Desconectar" manual e o toggle dos Ajustes.
+    func attemptAutoReconnect() {
+        guard autoReconnectEnabled, !userDisconnected,
+              central.state == .poweredOn,
+              let uuid = knownDeviceUUID,
+              state == .idle || isDisconnectedState,
+              Date().timeIntervalSince(lastAutoReconnectAttemptAt) >= 20,
+              let peripheral = central.retrievePeripherals(
+                  withIdentifiers: [uuid]).first
+        else { return }
+        lastAutoReconnectAttemptAt = Date()
+        pod = peripheral
+        peripheral.delegate = self
+        state = .connecting
+        log("Reconectando sozinho no Tripper Pod conhecido…")
+        central.connect(peripheral, options: nil)
+        // Se a moto estiver desligada, a conexão fica pendente: após
+        // 45 s sem link, cancela e volta a "Desconectado" para a tela
+        // não ficar presa em "Conectando…" (a próxima tentativa
+        // periódica tenta de novo quando a ignição ligar).
+        autoConnectToken += 1
+        let token = autoConnectToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 45) { [weak self] in
+            guard let self, token == self.autoConnectToken,
+                  self.state == .connecting, let pod = self.pod else { return }
+            self.suppressNextAutoReconnect = true
+            self.central.cancelPeripheralConnection(pod)
+            self.state = .idle
+            self.log("Pod não respondeu (ignição desligada?); tento de novo depois.")
+        }
+    }
+
+    private var isDisconnectedState: Bool {
+        if case .disconnected = state { return true }
+        return false
     }
 
     func disconnect() {
@@ -253,6 +305,9 @@ extension TripperBluetoothManager: CBCentralManagerDelegate {
         } else if state == .bluetoothOff {
             state = .idle
         }
+        if central.state == .poweredOn {
+            attemptAutoReconnect()
+        }
     }
 
     func centralManager(_ central: CBCentralManager,
@@ -270,9 +325,17 @@ extension TripperBluetoothManager: CBCentralManagerDelegate {
                                                peripheral: peripheral))
             log("Encontrado: \(name) (sinal \(RSSI.intValue) dBm)")
         }
+        // Achou o Pod conhecido durante a procura: conecta sozinho.
+        if autoReconnectEnabled, !userDisconnected,
+           peripheral.identifier == knownDeviceUUID, state == .scanning {
+            connect(to: DiscoveredDevice(id: peripheral.identifier, name: name,
+                                         rssi: RSSI.intValue,
+                                         peripheral: peripheral))
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        autoConnectToken += 1 // cancela o timeout da reconexão automática
         log("Link BLE estabelecido; descobrindo serviços…")
         peripheral.discoverServices([Self.serviceUUID])
     }
@@ -292,15 +355,23 @@ extension TripperBluetoothManager: CBCentralManagerDelegate {
         writeQueue.removeAll()
         isWriting = false
 
-        if userDisconnected {
+        if userDisconnected || suppressNextAutoReconnect {
+            suppressNextAutoReconnect = false
             state = .idle
             return
         }
         // Queda pelo watchdog do Pod (ou volta ao relógio): ele volta a
-        // anunciar na hora, então reconectamos automaticamente.
+        // anunciar na hora, então reconectamos automaticamente — se o
+        // toggle estiver ligado (a volta ao relógio, ação explícita,
+        // reconecta de qualquer forma para o relógio nativo aparecer).
         let reason = clockReturnRequested ? "volta ao relógio" : "link encerrado pelo Pod"
+        let shouldReconnect = clockReturnRequested || autoReconnectEnabled
         clockReturnRequested = false
         state = .disconnected(reason)
+        guard shouldReconnect else {
+            log("Desconectado (\(reason)).")
+            return
+        }
         log("Desconectado (\(reason)). Reconectando em 1 s…")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             guard let self, !self.userDisconnected else { return }
