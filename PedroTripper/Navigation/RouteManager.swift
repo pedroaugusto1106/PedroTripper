@@ -20,6 +20,17 @@ final class RouteManager: ObservableObject {
     @Published var arrived = false
     @Published var arrivedDestinationName: String = ""
     @Published var errorMessage: String?
+    /// Recalculando a rota porque o Pedro saiu da linha (marginal,
+    /// desvio etc.): a tela mostra o aviso discreto bilíngue.
+    @Published var isRerouting = false
+    /// Distância do GPS até a linha da rota (metros), nil sem rota.
+    @Published var distanceFromRouteMeters: Double?
+    /// Posição colada na linha quando está sobre a rota (< 40 m):
+    /// a seta das telas de rota usa esta em vez da posição crua.
+    @Published var snappedCoordinate: CLLocationCoordinate2D?
+    /// Sobe a cada rota nova/recálculo, para o mapa redesenhar a
+    /// linha mesmo se o número de pontos for igual ao da anterior.
+    @Published var routeVersion: Int = 0
 
     // Progresso ao longo da polilinha da rota (metros desde a origem).
     private var progressMeters: Double = 0
@@ -28,6 +39,12 @@ final class RouteManager: ObservableObject {
     private var stepEndMeters: [Double] = []      // progresso no fim de cada passo
     private var lastSegmentIndex: Int = 0
     private var searchToken: Int = 0
+    // Recálculo automático ao sair da linha.
+    private var destinationItem: MKMapItem?
+    private var lastLocation: CLLocation?
+    private var offRouteSince: Date?
+    private var lastRerouteAttemptAt: Date?
+    private var rerouteToken: Int = 0
 
     var isNavigating: Bool { route != nil }
 
@@ -60,6 +77,12 @@ final class RouteManager: ObservableObject {
     var remainingTravelTime: TimeInterval {
         guard totalMeters > 0 else { return expectedTravelTime }
         return expectedTravelTime * min(1, max(0, remainingDistance / totalMeters))
+    }
+
+    /// Horário estimado de chegada (ETA), para a tela de rota e o
+    /// cartão de navegação.
+    var arrivalDate: Date {
+        Date().addingTimeInterval(remainingTravelTime)
     }
 
     /// Coordenadas da linha da rota, para a tela minimalista que mostra
@@ -124,6 +147,11 @@ final class RouteManager: ObservableObject {
         isCalculating = true
         errorMessage = nil
         destinationName = item.name ?? "Destino"
+        destinationItem = item
+        offRouteSince = nil
+        lastRerouteAttemptAt = nil
+        isRerouting = false
+        rerouteToken += 1
 
         let request = MKDirections.Request()
         if let location {
@@ -146,6 +174,7 @@ final class RouteManager: ObservableObject {
                 self.route = response?.routes.first
                 self.currentStepIndex = 0
                 self.arrived = false
+                self.routeVersion += 1
                 self.prepareProgress()
                 self.remainingDistance = self.totalMeters
                 self.distanceToManeuver = self.stepEndMeters.first ?? self.totalMeters
@@ -156,7 +185,14 @@ final class RouteManager: ObservableObject {
 
     func stopRoute() {
         route = nil
+        destinationItem = nil
         destinationName = ""
+        isRerouting = false
+        distanceFromRouteMeters = nil
+        snappedCoordinate = nil
+        offRouteSince = nil
+        lastRerouteAttemptAt = nil
+        rerouteToken += 1
         currentStepIndex = 0
         distanceToManeuver = 0
         remainingDistance = 0
@@ -213,9 +249,22 @@ final class RouteManager: ObservableObject {
     func update(with location: CLLocation?) {
         guard let location, isNavigating, !steps.isEmpty,
               totalMeters > 0 else { return }
+        lastLocation = location
 
+        var offRouteDistance: Double?
         if let projected = projectedProgress(for: location.coordinate) {
-            progressMeters = max(progressMeters, min(projected, totalMeters))
+            offRouteDistance = projected.distance
+            distanceFromRouteMeters = projected.distance
+            // Snap visual: sobre a rota, a seta cola na linha; fora
+            // dela (marginal/desvio), mostra a posição real.
+            snappedCoordinate = projected.distance < 40
+                ? projected.coordinate : nil
+            // Longe da linha, a projeção numa via paralela não deve
+            // fazer o progresso andar como se estivesse na rota.
+            if projected.distance <= 60 {
+                progressMeters = max(progressMeters,
+                                     min(projected.progress, totalMeters))
+            }
         }
 
         // Avança de passo ao passar do ponto da manobra.
@@ -240,24 +289,98 @@ final class RouteManager: ObservableObject {
         } else {
             destinationDistance = .infinity
         }
-        if remainingDistance < 50
+        if (remainingDistance < 50 && (offRouteDistance ?? 0) <= 60)
             || (destinationDistance < 75 && progressMeters > totalMeters * 0.5) {
             arrivedDestinationName = destinationName
             stopRoute()
             arrived = true
+            return
+        }
+
+        checkOffRoute(distance: offRouteDistance, location: location)
+    }
+
+    /// Saiu da linha (ex.: pegou a marginal): > 120 m recalcula na
+    /// hora; > 60 m por mais de 5 s também. GPS impreciso (> 50 m)
+    /// não dispara, e há no mínimo 15 s entre tentativas.
+    private func checkOffRoute(distance: Double?, location: CLLocation) {
+        guard let distance, !isRerouting, !isCalculating,
+              destinationItem != nil else { return }
+        let accuracy = location.horizontalAccuracy
+        guard accuracy >= 0, accuracy <= 50 else {
+            offRouteSince = nil
+            return
+        }
+        let now = Date()
+        if distance <= 60 {
+            offRouteSince = nil
+            return
+        }
+        if offRouteSince == nil { offRouteSince = now }
+        let sustained = now.timeIntervalSince(offRouteSince ?? now) >= 5
+        guard distance > 120 || sustained else { return }
+        if let last = lastRerouteAttemptAt,
+           now.timeIntervalSince(last) < 15 { return }
+        reroute(from: location)
+    }
+
+    /// Recalcula da posição atual até o mesmo destino e troca
+    /// passos/polilinha/progresso; distâncias, manobra e o pacote
+    /// do Pod (tick de 1 s) passam a usar a rota nova de imediato.
+    /// Se falhar, mantém a rota antiga e tenta de novo após o
+    /// intervalo mínimo, enquanto continuar fora da linha.
+    private func reroute(from location: CLLocation) {
+        guard let destinationItem, !isRerouting else { return }
+        isRerouting = true
+        lastRerouteAttemptAt = Date()
+        rerouteToken += 1
+        let token = rerouteToken
+
+        let request = MKDirections.Request()
+        request.source = MKMapItem(
+            placemark: MKPlacemark(coordinate: location.coordinate))
+        request.destination = destinationItem
+        request.transportType = .automobile
+        request.requestsAlternateRoutes = false
+
+        MKDirections(request: request).calculate { [weak self] response, error in
+            DispatchQueue.main.async {
+                guard let self, token == self.rerouteToken else { return }
+                self.isRerouting = false
+                guard error == nil, let newRoute = response?.routes.first,
+                      self.isNavigating else { return }
+                self.route = newRoute
+                self.currentStepIndex = 0
+                self.offRouteSince = nil
+                self.routeVersion += 1
+                self.prepareProgress()
+                self.remainingDistance = self.totalMeters
+                self.distanceToManeuver = self.stepEndMeters.first
+                    ?? self.totalMeters
+                // Reprojeta com a posição mais recente para os números
+                // (e o próximo pacote do Pod) já nascerem certos.
+                if let latest = self.lastLocation {
+                    self.update(with: latest)
+                }
+            }
         }
     }
 
     /// Progresso (metros desde a origem) do ponto da polilinha mais
     /// próximo da posição. Procura primeiro numa janela ao redor do
     /// último trecho; se estiver longe da linha, procura na rota toda.
-    private func projectedProgress(for coordinate: CLLocationCoordinate2D) -> Double? {
+    private func projectedProgress(for coordinate: CLLocationCoordinate2D)
+        -> (progress: Double, distance: Double,
+            coordinate: CLLocationCoordinate2D)? {
         let coordinates = routeCoordinates
         guard coordinates.count > 1, cumulativeMeters.count == coordinates.count
         else { return nil }
 
-        func best(in range: ClosedRange<Int>) -> (progress: Double, distance: Double, segment: Int)? {
-            var winner: (progress: Double, distance: Double, segment: Int)?
+        func best(in range: ClosedRange<Int>)
+            -> (progress: Double, distance: Double, segment: Int,
+                coordinate: CLLocationCoordinate2D)? {
+            var winner: (progress: Double, distance: Double, segment: Int,
+                         coordinate: CLLocationCoordinate2D)?
             for index in range {
                 let candidate = project(coordinate,
                                         ontoSegmentFrom: coordinates[index],
@@ -265,7 +388,14 @@ final class RouteManager: ObservableObject {
                 let segmentLength = cumulativeMeters[index + 1] - cumulativeMeters[index]
                 let progress = cumulativeMeters[index] + candidate.fraction * segmentLength
                 if winner == nil || candidate.distance < winner!.distance {
-                    winner = (progress, candidate.distance, index)
+                    let a = coordinates[index]
+                    let b = coordinates[index + 1]
+                    let snapped = CLLocationCoordinate2D(
+                        latitude: a.latitude
+                            + (b.latitude - a.latitude) * candidate.fraction,
+                        longitude: a.longitude
+                            + (b.longitude - a.longitude) * candidate.fraction)
+                    winner = (progress, candidate.distance, index, snapped)
                 }
             }
             return winner
@@ -280,7 +410,7 @@ final class RouteManager: ObservableObject {
         }
         if let result {
             lastSegmentIndex = result.segment
-            return result.progress
+            return (result.progress, result.distance, result.coordinate)
         }
         return nil
     }
