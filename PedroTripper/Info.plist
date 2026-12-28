@@ -27,6 +27,8 @@
 	</dict>
 	<key>CFBundleDisplayName</key>
 	<string>Pedro Tripper</string>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>O Pedro Tripper usa o Bluetooth para conectar no visor Tripper Pod da sua moto e mostrar as setas de navegação.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
@@ -40,6 +42,7 @@
 		<string>bluetooth-central</string>
 		<string>bluetooth-peripheral</string>
 		<string>location</string>
+		<string>audio</string>
 	</array>
 	<key>UILaunchStoryboardName</key>
 	<string></string>
