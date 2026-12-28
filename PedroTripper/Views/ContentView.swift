@@ -8,6 +8,7 @@ struct ContentView: View {
 
     @AppStorage("appLanguage") private var appLanguage = "pt"
     @AppStorage("appTheme") private var appTheme = "auto"   // "auto", "day" ou "night"
+    @AppStorage("mapBackground") private var mapBackground = "map"  // "map" ou "clean"
     @State private var currentHour = Calendar.current.component(.hour, from: Date())
     @State private var selectedTab = 0
     @State private var pinText = ""
@@ -18,6 +19,7 @@ struct ContentView: View {
     @State private var bottomMode: BottomMode = .totalDistance
     @State private var routeStartedShownFor: String?
     @State private var showingRouteLine = false
+    @State private var arrivalShownOnPod = false
 
     /// Texto no idioma escolhido nos Ajustes ("pt" ou "en").
     private func t(_ pt: String, _ en: String) -> String {
@@ -119,7 +121,15 @@ struct ContentView: View {
             shortcutSheet
         }
         .fullScreenCover(isPresented: $showingRouteLine) {
-            RouteLineView()
+            RouteNavigationView(isDayTheme: isDayTheme)
+        }
+        .alert(t("Você chegou!", "You have arrived!"),
+               isPresented: Binding(get: { route.arrived },
+                                    set: { if !$0 { route.clearArrival() } })) {
+            Button("OK") { route.clearArrival() }
+        } message: {
+            Text(t("Destino alcançado: \(route.arrivedDestinationName). Boa viagem, Pedro!",
+                   "Destination reached: \(route.arrivedDestinationName). Have a great trip, Pedro!"))
         }
     }
 
@@ -428,7 +438,7 @@ struct ContentView: View {
                     Text(t("Restante: \(formatDistance(route.remainingDistance))", "Remaining: \(formatDistance(route.remainingDistance))"))
                         .foregroundColor(secondaryTextColor)
                 }
-                bigRedButton(t("VER SÓ A LINHA DA ROTA", "SEE ROUTE LINE ONLY"),
+                bigRedButton(t("VER A ROTA NO MAPA", "SEE ROUTE ON MAP"),
                              systemImage: "point.topleft.down.curvedto.point.bottomright.up") {
                     showingRouteLine = true
                 }
@@ -470,8 +480,16 @@ struct ContentView: View {
                     .background(accentRed)
                     .cornerRadius(10)
                 }
+                if route.isSearching {
+                    ProgressView(t("Buscando destino…", "Searching…")).tint(accentRed)
+                }
                 if route.isCalculating {
                     ProgressView(t("Calculando rota…", "Calculating route…")).tint(accentRed)
+                }
+                if route.searchFailed {
+                    Text(t("Não consegui buscar agora — pode ser a internet. Confira a conexão e toque em Buscar de novo.",
+                           "Search failed — it may be your connection. Check it and tap Search again."))
+                        .foregroundColor(accentRed)
                 }
                 if let error = route.errorMessage {
                     Text(error).foregroundColor(accentRed)
@@ -526,6 +544,19 @@ struct ContentView: View {
                         }
                         .pickerStyle(.segmented)
                         Text(t("Automático: branco de dia (6h–18h) e preto à noite, para enxergar melhor no sol.", "Automatic: white during the day (6am–6pm) and black at night, for better visibility in the sun."))
+                            .font(.caption)
+                            .foregroundColor(secondaryTextColor)
+                    }
+
+                    sectionTitle(t("TELA DE ROTA", "ROUTE SCREEN"))
+                    card {
+                        Picker(t("Fundo do mapa", "Map background"), selection: $mapBackground) {
+                            Text(t("Mapa", "Map")).tag("map")
+                            Text(t("Linha limpa", "Clean line")).tag("clean")
+                        }
+                        .pickerStyle(.segmented)
+                        Text(t("Mapa mostra ruas, rodovias e entradas atrás da linha da rota. Linha limpa mostra só o caminho, sem mapa.",
+                               "Map shows streets, highways and exits behind the route line. Clean line shows only the path, with no map."))
                             .font(.caption)
                             .foregroundColor(secondaryTextColor)
                     }
@@ -644,6 +675,23 @@ struct ContentView: View {
         accumulateKm()
         guard bluetooth.state == .connected else { return }
 
+        if route.arrived {
+            if !arrivalShownOnPod {
+                arrivalShownOnPod = true
+                routeStartedShownFor = nil
+                showingRouteLine = false
+                bluetooth.showScreen(TripperProtocol.navigationPacket(
+                    icon: TripperIcon.destination,
+                    distanceMeters: 0,
+                    nextIcon: nil,
+                    bottomLine: .none,
+                    night: night
+                ))
+            }
+            return
+        }
+        arrivalShownOnPod = false
+
         if route.isNavigating {
             if routeStartedShownFor != route.destinationName {
                 routeStartedShownFor = route.destinationName
@@ -655,9 +703,9 @@ struct ContentView: View {
             case .totalDistance:
                 bottom = .totalDistance(meters: route.remainingDistance)
             case .arrival:
-                bottom = .arrivalTime(Date().addingTimeInterval(route.expectedTravelTime))
+                bottom = .arrivalTime(Date().addingTimeInterval(route.remainingTravelTime))
             case .remaining:
-                bottom = .timeRemaining(seconds: route.expectedTravelTime)
+                bottom = .timeRemaining(seconds: route.remainingTravelTime)
             case .none:
                 bottom = .none
             }

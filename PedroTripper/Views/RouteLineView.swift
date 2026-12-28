@@ -7,19 +7,29 @@ import CoreLocation
 /// manobra. O Tripper Pod original não desenha linhas livres (só ícones
 /// pré-definidos), então esta linha vive na tela do celular — e é a mesma
 /// ideia que um visor próprio futuro receberia.
-struct RouteLineView: View {
+
+/// Tela de rota em tela cheia: fundo de mapa (ruas/rodovias) ou linha
+/// limpa, conforme os Ajustes, com os mesmos avisos por cima.
+struct RouteNavigationView: View {
     @EnvironmentObject var location: LocationManager
     @EnvironmentObject var route: RouteManager
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("appLanguage") private var appLanguage = "pt"
+    @AppStorage("mapBackground") private var mapBackground = "map"  // "map" ou "clean"
+    var isDayTheme: Bool
+
+    private func t(_ pt: String, _ en: String) -> String {
+        appLanguage == "en" ? en : pt
+    }
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
-
-            Canvas { context, size in
-                drawRoute(context: context, size: size)
+            if mapBackground == "clean" {
+                RouteLineView()
+            } else {
+                RouteMapView(isDayTheme: isDayTheme)
+                    .ignoresSafeArea()
             }
-            .ignoresSafeArea()
 
             VStack {
                 if let step = route.currentStep {
@@ -27,7 +37,8 @@ struct RouteLineView: View {
                         Text(step.instructions)
                             .font(.title3.bold())
                             .multilineTextAlignment(.center)
-                        Text("em \(formatDistance(route.distanceToManeuver))")
+                        Text(t("em \(formatDistance(route.distanceToManeuver))",
+                               "in \(formatDistance(route.distanceToManeuver))"))
                             .font(.headline)
                             .foregroundStyle(.cyan)
                     }
@@ -47,7 +58,8 @@ struct RouteLineView: View {
                     VStack(alignment: .trailing) {
                         Text(formatDistance(route.remainingDistance))
                             .font(.title2.bold().monospacedDigit())
-                        Text("restante").font(.caption).foregroundStyle(.secondary)
+                        Text(t("restante", "remaining"))
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .foregroundStyle(.white)
@@ -62,11 +74,33 @@ struct RouteLineView: View {
                 Image(systemName: "xmark.circle.fill")
                     .font(.title)
                     .foregroundStyle(.white.opacity(0.8))
+                    .shadow(radius: 3)
             }
             .padding(.top, 56)
             .padding(.trailing, 16)
         }
         .statusBarHidden()
+    }
+
+    private func formatDistance(_ meters: Double) -> String {
+        if meters < 1000 { return "\(Int(meters.rounded())) m" }
+        let text = String(format: "%.1f km", meters / 1000)
+        return appLanguage == "en" ? text : text.replacingOccurrences(of: ".", with: ",")
+    }
+}
+
+struct RouteLineView: View {
+    @EnvironmentObject var location: LocationManager
+    @EnvironmentObject var route: RouteManager
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            Canvas { context, size in
+                drawRoute(context: context, size: size)
+            }
+            .ignoresSafeArea()
+        }
     }
 
     // MARK: - Desenho da linha
@@ -146,9 +180,4 @@ struct RouteLineView: View {
         return degrees < 0 ? degrees + 360 : degrees
     }
 
-    private func formatDistance(_ meters: Double) -> String {
-        if meters < 1000 { return "\(Int(meters.rounded())) m" }
-        return String(format: "%.1f km", meters / 1000)
-            .replacingOccurrences(of: ".", with: ",")
-    }
 }
