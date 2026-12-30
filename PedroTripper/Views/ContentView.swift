@@ -18,6 +18,7 @@ struct ContentView: View {
     @State private var overSpeedSince: Date?
     @State private var lastSpeedAlertAt = Date.distantPast
     @State private var tickCount = 0
+    @State private var lastTickAt = Date.distantPast
     @State private var arrivalAnnounced = false
     @State private var currentHour = Calendar.current.component(.hour, from: Date())
     @State private var selectedTab = 0
@@ -117,6 +118,10 @@ struct ContentView: View {
         .tint(accentRed)
         .preferredColorScheme(isDayTheme ? .light : .dark)
         .onAppear {
+            // Atualizar a tela do Pod a cada GPS/bússola, não só pelo
+            // timer da interface: em segundo plano o timer para e o
+            // visor congela na última imagem.
+            location.onUpdate = { tick() }
             location.requestPermissionAndStart()
             bluetooth.attemptAutoReconnect()
         }
@@ -742,6 +747,11 @@ struct ContentView: View {
     }
 
     private func tick() {
+        // GPS/bússola podem chamar várias vezes por segundo; limitar
+        // o trabalho a ~1 vez por segundo.
+        let now = Date()
+        if now.timeIntervalSince(lastTickAt) < 0.9 { return }
+        lastTickAt = now
         let hour = Calendar.current.component(.hour, from: Date())
         if hour != currentHour { currentHour = hour }
         tickCount += 1
